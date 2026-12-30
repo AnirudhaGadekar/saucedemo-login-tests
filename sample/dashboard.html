@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Order desk</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font: 15px/1.5 system-ui; color: #183349; background: #f3f6f7; margin: 0; }
+  main { max-width: 960px; padding: 24px; margin: auto; }
+  h1 { font-size: 26px; margin: 0 0 18px; }
+  h2 { margin: 0 0 12px; font-size: 18px; }
+  section { padding: 22px; background: white; border: 1px solid #d8e1e6; border-radius: 12px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 16px; }
+  label { display: block; margin-bottom: 12px; }
+  select, button { padding: 7px 12px; font: inherit; border-radius: 6px; }
+  select { border: 1px solid #abc; }
+  button { background: #146355; color: white; border: 0; cursor: pointer; }
+  button:disabled { opacity: .6; }
+  input { accent-color: #146355; }
+  input[type=file] { width: 100%; margin-top: 6px; display: block; }
+  form + form { border-top: 1px solid #dde4e9; margin-top: 16px; padding-top: 14px; }
+  output { margin-left: 6px; }
+  ol { padding-left: 20px; font-family: monospace; }
+</style>
+<main>
+  <h1>Order desk</h1>
+  <div class="grid">
+    <section>
+      <h2>Routing and access</h2>
+      <form id="policy">
+        <label>Required scopes for reads
+          <select name="readScopes"><option>orders:read</option><option>orders:read orders:write</option></select>
+        </label>
+        <label><input type="checkbox" name="expressFirst"> Match express before standard delivery</label>
+        <button disabled>Save settings</button>
+        <output aria-label="Policy result"></output>
+      </form>
+    </section>
+    <section>
+      <h2>Data imports</h2>
+      <form id="spec">
+        <label>OpenAPI 3.0 file<input type="file" accept=".json" required></label>
+        <button>Import examples</button>
+        <output aria-label="OpenAPI result"></output>
+      </form>
+      <form id="locations">
+        <label>Pickup locations CSV<input type="file" accept=".csv" required></label>
+        <button>Import locations</button>
+        <output aria-label="CSV result"></output>
+      </form>
+    </section>
+    <section>
+      <h2>Order requests</h2>
+      <form id="filters">
+        <label>Method
+          <select name="method"><option value="">All</option><option>GET</option><option>POST</option></select>
+        </label>
+        <label>Status
+          <select name="status"><option value="">All</option><option>200</option><option>201</option><option>404</option></select>
+        </label>
+        <button type="button">Clear filters</button>
+      </form>
+      <ol aria-label="Request log"></ol>
+    </section>
+    <section>
+      <h2>Live tracking</h2>
+      <button id="subscribe">Follow both orders</button>
+      <output aria-label="Connected feeds">0</output>
+      <h3>Order A1</h3><ol aria-label="Order A1"></ol>
+      <h3>Order B2</h3><ol aria-label="Order B2"></ol>
+    </section>
+  </div>
+</main>
+<script>
+  const policy = document.querySelector('#policy');
+  fetch('/settings').then(r => r.json()).then(settings => {
+    policy.elements.readScopes.value = settings.readScopes;
+    policy.elements.expressFirst.checked = settings.expressFirst;
+    policy.querySelector('button').disabled = false;
+  });
+  policy.onsubmit = async event => {
+    event.preventDefault();
+    const result = await fetch('/settings', { method: 'POST', body: new URLSearchParams(new FormData(policy)) });
+    policy.querySelector('output').textContent = result.ok ? 'Saved' : 'Save failed';
+  };
+
+  function upload(id, contentType) {
+    const form = document.querySelector('#' + id);
+    form.onsubmit = async event => {
+      event.preventDefault();
+      const output = form.querySelector('output');
+      output.textContent = 'Importing…';
+      const result = await fetch('/' + id, {
+        method: 'PUT', headers: { 'Content-Type': contentType }, body: form.querySelector('input').files[0]
+      });
+      output.textContent = result.ok ? 'Imported ' + (await result.json()).count : 'Import rejected';
+    };
+  }
+  upload('spec', 'application/json');
+  upload('locations', 'text/csv');
+
+  function append(list, text) {
+    const item = document.createElement('li');
+    item.textContent = text;
+    list.append(item);
+  }
+
+  const filters = document.querySelector('#filters');
+  fetch('/history').then(r => r.json()).then(entries => {
+    const list = document.querySelector('[aria-label="Request log"]');
+    function render() {
+      const { method, status } = filters.elements;
+      list.replaceChildren();
+      for (const row of entries) {
+        if (method.value && method.value !== row.method) continue;
+        if (status.value && status.value !== String(row.status)) continue;
+        append(list, [row.method, row.path, row.status].join(' '));
+      }
+    }
+    filters.onchange = render;
+    filters.querySelector('button').onclick = () => {
+      filters.reset();
+      render();
+    };
+    render();
+  });
+
+  const follow = document.querySelector('#subscribe');
+  follow.onclick = () => {
+    follow.disabled = true;
+    let connected = 0;
+    for (const id of ['A1', 'B2']) {
+      const list = document.querySelector('[aria-label="Order ' + id + '"]');
+      const source = new EventSource('/updates/' + id);
+      source.onopen = () => document.querySelector('[aria-label="Connected feeds"]').textContent = ++connected;
+      source.onmessage = event => {
+        const message = JSON.parse(event.data);
+        append(list, message.id + ' ' + message.status);
+      };
+    }
+  };
+</script>
+</html>

@@ -1,0 +1,50 @@
+{
+  "openapi": "3.0.3",
+  "info": { "title": "Shipping options", "version": "1.0.0" },
+  "paths": {
+    "/delivery": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Estimated delivery time",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["service", "days"],
+                  "properties": {
+                    "service": { "type": "string", "enum": ["standard", "express"] },
+                    "days": { "type": "integer", "minimum": 1 }
+                  }
+                },
+                "example": { "service": "express", "days": 2 }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/pickup": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Pickup availability",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["available", "locations"],
+                  "properties": {
+                    "available": { "type": "boolean" },
+                    "locations": { "type": "array", "items": { "type": "string" } }
+                  }
+                },
+                "example": { "available": true, "locations": ["North", "West"] }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
